@@ -2,16 +2,26 @@
 
 과제 12 「카카오모빌리티 택시 수요 예측 및 동적 배차」 (FeTex 6팀)
 
+**문제:** 택시는 충분해 보여도 필요한 곳에 없다. 카카오모빌리티 탑승 성공률은 약 94%(2025 상반기), 앱 손님의 98.2%가 10분 안에 타지만(서울연구원 2024),
+강남역은 호출의 46.7%가 한 칸에 몰린다. **빈 택시를 언제, 어디에 두어야 손님이 덜 기다릴까?**
+
 SUMO로 만든 **강남역 1km² 디지털 트윈**에 **실측 택시 승차 통계(TIMS 2025)·서울시 2025 통계·실측 날씨로 보정한 호출**을 흘려 보내고,
-H3 격자별 30분 앞 수요를 XGBoost로 예측해 빈 택시를 미리 보내는 전략(시간표 선배치 / 강화학습 재배치)을
-**같은 손님 목록**에서 공정하게 비교한다. 결과는 Unity(카카오 3D 에셋)에서 차선을 따라 재생한다.
+H3 격자별 10~60분 앞 수요를 XGBoost로 예측해 빈 택시를 미리 보내는 전략(순찰 / 시간표 선배치 / 예측 재배치 / 강화학습 재배치)과
+손님–택시 짝짓기(헝가리안, 도로 이동시간), 수급에 따른 동적 호출비를 **같은 손님 목록**에서 공정하게 비교한다.
+결과는 웹 대시보드와 Unity(카카오 3D 에셋)에서 차선을 따라 재생한다.
+
+**한눈에 보는 결론**
+- 가장 확실한 개선은 **짝짓기 비용을 직선 거리 → 실제 도로 이동시간**으로 바꾼 것 (모든 전략 평균 대기 16~21초 단축. 빠른 도로 A/B에서 그리디·routeExtension보다 약 30초 빠름).
+- 수요 예측은 데이터가 허락하는 한계 근처까지 왔다 (WAPE 26.3%, 잡음 한계 24.8%).
+- 재배치 전략(순찰·예측·RL) 간 차이는 1~2초. RL은 순찰보다 15초 느리던 원인을 찾아 순찰 수준으로 고쳤다.
+- 지역이 1km²로 좁아 **"어디에 두느냐"보다 "몇 대 있느냐"** 가 결과를 좌우한다 (택시 11대 차이 −21%p vs 전략 차이 0.3%p). 재배치 효과를 보려면 지역 확장이 다음 단계.
 
 ```
 OSM 강남역 지도 ─ build_env ─▶ SUMO 도로망 + POI 구역 + H3(res 8) 칸
 TIMS 500m 격자 + 서울 2025 통계 + 실측 날씨 ─ demand_model ─▶ 하루 호출 스케줄(시드 고정, 외생 수요)
             │                                  └─▶ 학습용 8주 호출 로그 ─ Module 2 ─▶ XGBoost 30분 예측
             ▼
-measure_wait_time: SUMO 실행 · 헝가리안 배차 · 전략(patrol / prepositioned / rl_prepositioned)
+measure_wait_time: SUMO 실행 · 헝가리안 배차 · 전략(patrol / prepositioned / forecast / rl_prepositioned) · 동적 호출비
             ▼
 export_unity_replay ─▶ map.json + 전략별 재생 파일(v2, .json.gz) ─▶ Unity FetexReplayPlayer + ReplayMotion
 ```
@@ -24,7 +34,8 @@ export_unity_replay ─▶ map.json + 전략별 재생 파일(v2, .json.gz) ─�
 | 공간 인덱싱 | H3 res 8(실측 500m 해상도와 일치) + Geohash | `module2_preprocessing/spatial_indexing.py` |
 | 시계열 전처리·외부 데이터 | 10분 칸, lag/이동평균/지난주 동일 칸, 날씨·공휴일 병합, 누수 방지 | `module2_preprocessing/` |
 | 수요 예측 | MultiOutput XGBoost(t+1~t+6, 시뮬레이션용 demand_v2) vs CNN-LSTM, 기준선 대비 평가 | `module3_prediction/train.py`, `notebooks/02_Model_Experiments.ipynb` |
-| 동적 배차 | 헝가리안 매칭(비용 = 다익스트라 도로 이동시간) + 시간표 선배치/RL 재배치 + 할증 계산 | `module4_dispatch/`, `module4_dispatch/network_cost.py` |
+| 동적 배차 | 헝가리안 매칭(비용 = 다익스트라 도로 이동시간) + 시간표 선배치/예측 재배치/RL 재배치 | `module4_dispatch/`, `module4_dispatch/network_cost.py`, `module4_dispatch/forecast_repositioner.py` |
+| 수급 불균형 지표 · 인센티브 | 칸별 혼잡도 r = (대기 손님 + 5분 예측) ÷ (빈 택시 + 1), 동적 호출비 0~3,000원(기사 80%) — 아래 「전략과 동적 호출비」 | `module4_dispatch/surge_pricing.py` |
 | 성능 비교 | 같은 손님 목록(수요 지문)에서 7일 반복 비교 + 통계 검정(신뢰구간·부호 검정), 결과 재현성 보장 | `module4_dispatch/experiments/repeat_experiments.py`, `module4_dispatch/experiments/check_determinism.py`, `module1_simulation/unity/export_unity_replay.py` |
 | 시각화 | Unity 3D 재생(차선 경로 보간), 결과 대시보드 | Unity 브랜치 `KJS-UNITY`, `dashboard/` |
 
@@ -88,6 +99,22 @@ python measure_wait_time.py              # 3) 화면 없이 한 번 측정 (대�
 | `rl_idle_roam` | true | RL이 옮기지 않은 빈 택시를 순찰처럼 돌아다니게 함 |
 | `sim_date`, `run_date_mode` | 2026-09-07, `alternate` | 비교 실험은 `sim_date`로 날짜 고정 |
 
+## 전략과 동적 호출비
+모든 전략이 같은 헝가리안 짝짓기를 쓰고, 다른 것은 "빈 택시를 어디에 두느냐"뿐이다.
+
+| 전략 (`taxi_strategy`) | 빈 택시를 어떻게 두나 |
+|---|---|
+| `patrol` 순찰 | 지역 전체의 아무 도로나 골라 계속 돌아다님 |
+| `prepositioned` 시간표 선배치 | 장소 종류별 피크 시간표로 고른 수요 구역에 70%(`taxi_primary_prob`), 나머지 30%는 다음 순위 구역 |
+| `forecast` 예측 재배치 | 5분마다 칸별 다음 30분 수요를 예측 → 빈 택시를 예측 수요의 **2/3 제곱 비율**로 나눔(한쪽에 몰려 다른 칸이 비는 것 방지) → 3분 안에 갈 수 있는 칸만, 한 번에 빈 택시의 30%까지 이동. 빈 택시가 전체의 30% 미만이면 멈춤(`forecast_min_idle_ratio`) |
+| `rl_prepositioned` RL 재배치 | PPO가 1분마다 장소 종류 6가지에 빈 택시를 나눔(관측 19개). 옮기지 않은 빈 택시는 순찰처럼 돌아다님(`rl_idle_roam`) |
+
+**수급 불균형 지표와 동적 호출비** (`module4_dispatch/surge_pricing.py`, H3 칸마다 5분마다)
+- 혼잡도 **r = D ÷ (S + 1)** — D = 기다리는 손님 + 다음 5분 예측 호출(Module 3), S = 빈 택시(그 칸으로 오는 중 포함). +1은 0으로 나누기와 작은 칸의 값 튐 방지.
+- 호출비 = 1,000원 × (r − 1), 500원 단위로 내림, **0 ~ 3,000원**(과도한 요금 방지). 미터 요금(규제 요금)은 그대로, 카카오 T 블루처럼 호출비만 얹는다. 기사 80% · 플랫폼 20%, 탑승한 손님만 낸다.
+- 예: 강남역 사거리 손님 6 · 빈 택시 2 → r = 6 ÷ 3 = 2.0 → 1,000원 / 뒷골목 손님 1 · 빈 택시 3 → r = 0.25 → 0원.
+- 결과 지표: 불균형 비율(r > 1인 칸·5분의 비율), 평균 호출비, 호출비 낸 손님 비율, 빈 택시 비율 (택시 55대 결과는 아래).
+
 ## 결과 요약
 
 ### 팀 기본 설정 (7일 반복, 9~23시, 택시 50대 — 날짜마다 전략들이 같은 손님 목록)
@@ -114,6 +141,7 @@ python measure_wait_time.py              # 3) 화면 없이 한 번 측정 (대�
 | RL `rl_prepositioned` | 95.7% | 180초 |
 
 - 도로 속도 실측 대비 2.1배 → 0.93배 (버스차로·5030·경찰청 신호·TOPIS 정체). 같은 도로에 택시 50대면 순찰 79.7%
+- 현실성 교차 확인: 순찰 탑승 성공률 95.7% vs 카카오모빌리티 발표 약 94%, 배차 이동시간은 한국교통연구원 택시 기종점 통행시간의 0.81배
 - 근거 없던 값 교체: 손님 위치(생활인구 250m), 택시 61대, 포기 시간 600초, 구역 안 하차 5.4%. 설정 42개 근거 대장
 - 민감도: 택시 61→50대 −21%p, 나간 택시 늦게 복귀 −22%p, 손님 쪽 가정 ±2.3%p
 - RL·예측 재배치 수치는 ldk의 예전 모델 결과다. 수요 예측은 11-06에 다시 학습했다. RL은 아래 택시 55대 실험에서 다시 학습했다.
