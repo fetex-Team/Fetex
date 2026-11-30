@@ -34,6 +34,22 @@ C:\Users\User\Desktop\AIMobility-venv\Scripts\python.exe taxi55_experiment\taxi5
 | `taxi55_experiment/training_logs/<보상방식>/` | 학습 보상 기록 |
 | `results/repeat/taxi55_*` | 시뮬레이션 원본 결과 |
 
+## 이어서 한 실험 (학습 없음, 모두 택시 55대 · 현실화 도로)
+| 스크립트 | 무엇을 | 결과 파일 | 한 줄 결과 |
+|---|---|---|---|
+| `roam.py` | RL이 옮기지 않은 빈 택시를 돌아다니게(`rl_idle_roam`) + 재학습 | `결과_돌아다니기.md` | 순찰 대비 +15.2초 → +0.8초 (같은 수준) |
+| `calm.py` | RL이 덜 옮기게 하는 가설 시험 | — | 오히려 나빠짐 (가설 기각) |
+| `dispatch_sweep.py` | 거리 가중치 5개 → 상위 2개 7일 | `결과_배차가중치.md` | 기본 헝가리안이 못 탄 손님 가장 적음 |
+| `forecast_d04.py` | 예측 재배치 + d04, 7일 | `결과_forecast_d04.md` | d04를 붙이면 못 탄 손님 +32명/일 |
+| `demand15_d04.py` | 손님 1.5배에서 d04 vs 기본, 바쁜 평일 4일 | `결과_수요1.5배_d04.md` | 4일 모두 d04가 나쁨 (+59명/일) |
+| `weight_sweep_all.py` | 가중치 −0.10 ~ +0.20 23개, 바쁜 평일 3일 | `결과_가중치전체_3일.md` | 0 근처가 최저, +0.04부터 나빠짐 |
+| `weight_7day.py` | 0 근처 후보(−0.03, −0.01) 7일 + 0 · +0.02 · +0.04 비교 | `결과_가중치_7일.md` | −0.03 ~ +0.02 모두 같음, +0.04만 나쁨 |
+| `trace_runs.py` | 택시 위치 기록 (분포 지도용) | `results/trace/` | — |
+
+실행은 위와 같이 `python taxi55_experiment\<스크립트>.py`. 이미 돌린 결과는 건너뛰고 이어서 한다. 끝나면 결과 파일을 만든다.
+
+**주의:** `repeat_experiments.py --set`은 한 번만 쓰고 값을 이어서 적는다 (`--set a=1 b=2`). `--set`을 두 번 쓰면 뒤의 것만 남는다.
+
 ## 알아둘 점
 - 학습이 끝나면 `module4_dispatch/rl_reposition_model.zip`(지금 쓰는 RL 모델)이 마지막 학습 모델(gravityVer)로 바뀐다. 이전 모델은 `saved_models_backups/`와 `rl_model_backups/`에 자동 보관된다.
 - KJS 모델은 택시 61대 조건에서 학습한 모델이라, 55대 조건에서는 새 모델보다 불리할 수 있다. 이 점을 감안해서 비교 결과를 해석할 것.
